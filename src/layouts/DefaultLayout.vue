@@ -1,10 +1,9 @@
 <template>
   <el-container class="layout">
     <el-aside :width="isCollapse ? '64px' : '200px'" class="aside">
-      <div class="logo" :class="{ collapsed: isCollapse }">
-        <span v-if="!isCollapse">Snap Hutao Web</span>
-        <span v-else></span>
-      </div>
+      <router-link to="/" class="logo" :class="{ collapsed: isCollapse }" aria-label="返回主页">
+        {{ isCollapse ? 'SH' : 'Snap Hutao Web' }}
+      </router-link>
 
       <el-menu
         :default-active="activeMenu"
@@ -43,8 +42,7 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
-                <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
+                <el-dropdown-item command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -60,11 +58,12 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteRecordRaw } from 'vue-router'
 import { Fold, Expand, Moon, Sunny, UserFilled, ArrowDown } from '@element-plus/icons-vue'
 import SidebarItem from '../components/SidebarItem.vue'
 import { useThemeStore } from '../stores/theme'
 import { useUserStore } from '../stores/user'
+import { hasDashboardPermission } from '@/router/access'
 
 const isCollapse = ref(false)
 const route = useRoute()
@@ -74,16 +73,9 @@ const userStore = useUserStore()
 
 // 处理下拉菜单命令
 const handleCommand = (command: string) => {
-  switch (command) {
-    case 'profile':
-      // 跳转到个人中心
-      router.push('/profile')
-      break
-    case 'logout':
-      // 退出登录
-      userStore.logout()
-      router.push('/login')
-      break
+  if (command === 'logout') {
+    userStore.logout()
+    router.push('/login')
   }
 }
 
@@ -92,39 +84,13 @@ const toggle = () => (isCollapse.value = !isCollapse.value)
 const activeMenu = computed(() => route.path)
 
 
-// 根据用户权限过滤菜单路由
-/**
- * 检查用户是否具有完整管理员权限
- */
-const hasFullAdminPermission = computed(() => {
-  const userInfo = userStore.userInfo
-  return userInfo?.IsMaintainer === true && userInfo?.IsLicensedDeveloper === true
-})
-
-/**
- * 递归过滤路由，移除没有权限的菜单项
- */
-const filterRoutesByPermission = (routes: any[]): any[] => {
-  return routes
-    .filter(route => {
-      // 如果路由需要完整管理员权限，检查用户是否有权限
-      if (route.meta?.requiresFullAdmin && !hasFullAdminPermission.value) {
-        return false
-      }
-      return true
-    })
-    .map(route => {
-      // 如果有子路由，递归过滤
-      if (route.children && route.children.length > 0) {
-        const filteredChildren = filterRoutesByPermission(route.children)
-        if (filteredChildren.length === 0 && route.component?.name === 'RouterViewPlaceholder') {
-          return null
-        }
-        return { ...route, children: filteredChildren }
-      }
-      return route
-    })
-    .filter(route => route !== null)
+function filterMenuRoutes(routes: readonly RouteRecordRaw[]): RouteRecordRaw[] {
+  return routes.flatMap((route) => {
+    if (!hasDashboardPermission(userStore.userInfo, route.meta?.permission)) return []
+    if (!route.children?.length) return [route]
+    const children = filterMenuRoutes(route.children)
+    return children.length ? [{ ...route, children }] : []
+  })
 }
 
 /**
@@ -134,7 +100,7 @@ const menuRoutes = computed(() => {
   // 查找 /dashboard 路由的子路由
   const dashboardRoute = router.options.routes.find(r => r.path === '/dashboard')
   const children = dashboardRoute?.children || []
-  return filterRoutesByPermission(children)
+  return filterMenuRoutes(children)
 })
 </script>
 
@@ -157,6 +123,7 @@ const menuRoutes = computed(() => {
   color: #fff;
   font-size: 18px;
   font-weight: bold;
+  text-decoration: none;
   background-color: var(--aside-hover);
   transition: all 0.3s;
 }
