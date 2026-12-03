@@ -28,6 +28,11 @@
       </div>
     </el-card>
 
+    <el-alert v-if="metadataUnavailable" title="祈愿物品元数据暂不可用" type="warning" show-icon
+      :closable="false" class="metadata-alert">
+      <el-button size="small" :loading="metadataLoading" @click="loadMetadata">重试</el-button>
+    </el-alert>
+
     <el-card v-if="loading" class="loading-card">
       <div class="loading-content">
         <el-icon class="is-loading" :size="40"><Loading /></el-icon>
@@ -40,7 +45,7 @@
     </el-card>
 
     <!-- 总览统计视图 -->
-    <template v-else-if="viewMode === 'overview' && gachaData.length > 0">
+    <template v-else-if="viewMode === 'overview' && metadata && gachaData.length > 0">
       <div class="overview-grid">
         <el-card
           v-for="type in gachaTypes"
@@ -129,7 +134,7 @@
     </template>
 
     <!-- 列表视图 -->
-    <el-card v-else-if="viewMode === 'list' && gachaData.length > 0" class="list-card">
+    <el-card v-else-if="gachaData.length > 0" class="list-card">
       <template #header>
         <div class="card-header">
           <span>祈愿记录列表 (共{{ filteredGachaData.length }}条)</span>
@@ -189,10 +194,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, shallowRef, computed, onMounted, watch, nextTick } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import type { ScrollbarDirection } from 'element-plus'
+import { getGachaItemsApi, type GachaItemMeta } from '@/api/metadata'
 import {
   getGachaLogEntriesApi,
   getGachaLogDataApi,
@@ -203,15 +209,6 @@ import {
   gachaTypeToQueryType,
   GACHA_TYPE_NAMES,
 } from '@/api/gachaLog'
-
-// 元数据类型
-interface GachaItemMeta {
-  id: number
-  name: string
-  icon: string
-  quality: number
-  type: 'avatar' | 'weapon' | 'material'
-}
 
 // 祈愿类型统计
 interface GachaTypeStat {
@@ -236,7 +233,9 @@ const gachaData = ref<GachaLogItem[]>([])
 const viewMode = ref<'overview' | 'list'>('overview')
 const selectedType = ref<number>(301)
 const listFilterType = ref<number>(0)
-const metadata = ref<Record<string, GachaItemMeta>>({})
+const metadata = shallowRef<Record<string, GachaItemMeta>>()
+const metadataLoading = ref(false)
+const metadataUnavailable = ref(false)
 
 // 列表无限滚动相关
 const LIST_PAGE_SIZE = 50 // 每次加载的条数
@@ -252,38 +251,38 @@ const currentEntry = computed(() => {
 
 // 获取元数据
 async function loadMetadata() {
+  metadataLoading.value = true
   try {
-    const response = await fetch('/metadata/gacha_items.json') // 这个是精简之后的元数据
-    metadata.value = await response.json()
-  } catch (error) {
-    console.error('加载元数据失败:', error)
+    metadata.value = await getGachaItemsApi()
+    metadataUnavailable.value = false
+  } catch {
+    metadataUnavailable.value = true
+  } finally {
+    metadataLoading.value = false
   }
 }
 
 // 获取物品名称
 function getItemName(itemId: number): string {
-  const item = metadata.value[String(itemId)]
+  const item = metadata.value?.[String(itemId)]
   return item?.name || `未知物品(${itemId})`
 }
 
 // 静态资源基础URL
-const STATIC_BASE_URL = 'https://htserver.wdg.cloudns.ch/static/raw'
+const STATIC_BASE_URL = 'https://htserver.wdg12.work/static/raw'
+const ICON_CATEGORIES = { avatar: 'AvatarIcon', weapon: 'EquipIcon', material: 'ItemIcon' }
 
 // 获取物品图标
 function getItemIcon(itemId: number): string {
-  const item = metadata.value[String(itemId)]
+  const item = metadata.value?.[String(itemId)]
   if (!item || !item.icon) return '/HT_logo.png' // 没图标，占位
   
-  const iconName = item.icon
-  // 角色: AvatarIcon/{Icon}.png
-  // 武器: EquipIcon/{Icon}.png
-  const category = item.type === 'avatar' ? 'AvatarIcon' : 'EquipIcon'
-  return `${STATIC_BASE_URL}/${category}/${iconName}.png`
+  return `${STATIC_BASE_URL}/${ICON_CATEGORIES[item.type]}/${encodeURIComponent(item.icon)}.png`
 }
 
 // 获取品质样式类
 function getQualityClass(itemId: number): string {
-  const item = metadata.value[String(itemId)]
+  const item = metadata.value?.[String(itemId)]
   const quality = item?.quality || 3
   if (quality >= 5) return 'star5'
   if (quality === 4) return 'star4'
@@ -391,7 +390,7 @@ const gachaTypes = computed<GachaTypeStatExt[]>(() => {
     }
     pityCounters[queryType]++
     
-    const itemMeta = metadata.value[String(item.ItemId)]
+    const itemMeta = metadata.value?.[String(item.ItemId)]
     const quality = itemMeta?.quality || 3
     
     if (quality >= 5) {
@@ -564,9 +563,9 @@ function handleUidChange(uid: string) {
 }
 
 // 初始化
-onMounted(async () => {
-  await loadMetadata()
-  await loadEntries()
+onMounted(() => {
+  void loadMetadata()
+  void loadEntries()
 })
 </script>
 
@@ -576,6 +575,10 @@ onMounted(async () => {
 }
 
 .header-card {
+  margin-bottom: 20px;
+}
+
+.metadata-alert {
   margin-bottom: 20px;
 }
 

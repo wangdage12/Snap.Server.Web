@@ -376,8 +376,8 @@ function parseSearchQuery(query: string): { keyword: string; filters: Record<str
 
 // 执行搜索
 function handleSearch() {
-  const { filters } = parseSearchQuery(searchValue.value)
-  emit('search', searchValue.value, filters)
+  const { keyword, filters } = parseSearchQuery(searchValue.value)
+  emit('search', keyword, filters)
   showSuggestions.value = false
 }
 
