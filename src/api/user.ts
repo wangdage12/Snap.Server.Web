@@ -30,8 +30,8 @@ export interface UserFields {
   IsLicensedDeveloper: boolean
 }
 
-export function getUserInfoApi(): Promise<UserInfo> {
-  return request.get('/Passport/v2/UserInfo')
+export function getUserInfoApi(fromNavigationGuard = false): Promise<UserInfo> {
+  return request.get('/Passport/v2/UserInfo', { fromNavigationGuard })
 }
 
 export function getUserListApi(params: { page: number; page_size: number } & Record<string, string | number>): Promise<UserPage> {

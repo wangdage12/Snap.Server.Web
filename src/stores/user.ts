@@ -16,9 +16,9 @@ export const useUserStore = defineStore('user', {
       localStorage.setItem('token', token)
     },
 
-    async fetchUserInfo() {
+    async fetchUserInfo(fromNavigationGuard = false) {
       const token = this.token
-      const userData = await getUserInfoApi()
+      const userData = await getUserInfoApi(fromNavigationGuard)
       if (this.token === token) this.userInfo = userData
       return userData
     },

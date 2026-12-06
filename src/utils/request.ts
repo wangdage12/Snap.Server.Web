@@ -3,6 +3,12 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import router from '@/router'
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    fromNavigationGuard?: boolean
+  }
+}
+
 const axiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
   timeout: 10000,
@@ -52,12 +58,12 @@ axiosInstance.interceptors.response.use(
       const userStore = useUserStore()
       if (error.config.headers.get('Authorization') === `Bearer ${userStore.token}`) {
         userStore.logout()
-        if (router.currentRoute.value.meta.requiresAuth && error.config.url !== '/Passport/v2/UserInfo') {
+        if (router.currentRoute.value.meta.requiresAuth && !error.config.fromNavigationGuard) {
           void router.replace('/login')
         }
+        ElMessage.error('登录已过期，请重新登录')
       }
 
-      ElMessage.error('登录已过期，请重新登录')
       return Promise.reject(new Error('登录已过期'))
     }
 

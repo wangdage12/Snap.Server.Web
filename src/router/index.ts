@@ -3,6 +3,12 @@ import DefaultLayout from '@/layouts/DefaultLayout.vue'
 
 const routes: RouteRecordRaw[] = [
   {
+    path: '/dashboard-unavailable',
+    name: 'dashboard-unavailable',
+    component: () => import('@/views/dashboard/Unavailable.vue'),
+    meta: { hidden: true }
+  },
+  {
     path: '/login',
     component: () => import('@/views/login/index.vue'),
     meta: { hidden: true }

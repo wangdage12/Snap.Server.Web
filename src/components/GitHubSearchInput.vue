@@ -358,12 +358,12 @@ function parseSearchQuery(query: string): { keyword: string; filters: Record<str
   const keywords: string[] = []
 
   parts.forEach(part => {
-    if (part.includes(':')) {
-      const [key, value] = part.split(':')
-      if (key && value) {
-        filters[key] = value
-      }
-    } else if (part.trim()) {
+    const colon = part.indexOf(':')
+    const key = part.slice(0, colon)
+    const value = part.slice(colon + 1)
+    if (colon > 0 && value && isQualifier(key)) {
+      filters[key] = value
+    } else if (part) {
       keywords.push(part)
     }
   })

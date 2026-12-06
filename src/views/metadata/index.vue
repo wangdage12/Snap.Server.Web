@@ -107,19 +107,28 @@ function updateStatus(result: MetadataStatus) {
   if (!active) return
   status.value = result
   form.value ??= { ...result.settings }
+  scheduleStatusRefresh()
+}
+
+function scheduleStatusRefresh() {
+  if (!active) return
   clearTimeout(poll)
   poll = setTimeout(refreshStatus, syncPending.value ? 2000 : 15000)
 }
 
 async function refreshStatus() {
-  if (refreshing.value || saving.value || syncing.value) return
+  if (!active || refreshing.value) return
+  if (saving.value || syncing.value) {
+    scheduleStatusRefresh()
+    return
+  }
   clearTimeout(poll)
   refreshing.value = true
   loading.value = !status.value
   try {
     updateStatus(await getMetadataStatusApi())
   } catch {
-    // 请求层显示服务端错误，用户可手动刷新。
+    scheduleStatusRefresh()
   } finally {
     loading.value = false
     refreshing.value = false
