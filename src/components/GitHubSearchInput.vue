@@ -358,12 +358,12 @@ function parseSearchQuery(query: string): { keyword: string; filters: Record<str
   const keywords: string[] = []
 
   parts.forEach(part => {
-    if (part.includes(':')) {
-      const [key, value] = part.split(':')
-      if (key && value) {
-        filters[key] = value
-      }
-    } else if (part.trim()) {
+    const colon = part.indexOf(':')
+    const key = part.slice(0, colon)
+    const value = part.slice(colon + 1)
+    if (colon > 0 && value && isQualifier(key)) {
+      filters[key] = value
+    } else if (part) {
       keywords.push(part)
     }
   })
@@ -376,8 +376,8 @@ function parseSearchQuery(query: string): { keyword: string; filters: Record<str
 
 // 执行搜索
 function handleSearch() {
-  const { filters } = parseSearchQuery(searchValue.value)
-  emit('search', searchValue.value, filters)
+  const { keyword, filters } = parseSearchQuery(searchValue.value)
+  emit('search', keyword, filters)
   showSuggestions.value = false
 }
 

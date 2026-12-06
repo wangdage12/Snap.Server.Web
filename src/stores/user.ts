@@ -11,13 +11,15 @@ export const useUserStore = defineStore('user', {
   actions: {
     setToken(token: string) {
       this.token = token
+      this.userInfo = null
       // 持久化存储token
       localStorage.setItem('token', token)
     },
 
-    async fetchUserInfo() {
-      const userData = await getUserInfoApi()
-      this.userInfo = userData
+    async fetchUserInfo(fromNavigationGuard = false) {
+      const token = this.token
+      const userData = await getUserInfoApi(fromNavigationGuard)
+      if (this.token === token) this.userInfo = userData
       return userData
     },
 

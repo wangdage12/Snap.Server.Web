@@ -1,14 +1,13 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 
-/**
- * 路由元信息说明：
- * - hidden: 是否在菜单中隐藏
- * - title: 菜单标题
- * - icon: 菜单图标
- * - requiresFullAdmin: 是否需要完整管理员权限（IsMaintainer && IsLicensedDeveloper）
- */
-const routes = [
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/dashboard-unavailable',
+    name: 'dashboard-unavailable',
+    component: () => import('@/views/dashboard/Unavailable.vue'),
+    meta: { hidden: true }
+  },
   {
     path: '/login',
     component: () => import('@/views/login/index.vue'),
@@ -27,6 +26,7 @@ const routes = [
   {
     path: '/dashboard',
     component: DefaultLayout,
+    meta: { requiresAuth: true },
     redirect: '/dashboard/home',
     children: [
       {
@@ -37,7 +37,7 @@ const routes = [
       {
         path: 'user',
         component: () => import('@/views/user/index.vue'),
-        meta: { title: '用户管理', icon: 'User', requiresFullAdmin: true },
+        meta: { title: '用户管理', icon: 'User', permission: 'full-admin' },
       },
       {
         path: 'gacha-log',
@@ -47,17 +47,18 @@ const routes = [
       {
         path: 'system',
         component: () => import('@/components/RouterViewPlaceholder.vue'),
-        meta: { title: '系统管理', icon: 'Setting' },
+        redirect: '/dashboard/system/metadata',
+        meta: { title: '系统管理', icon: 'Setting', permission: 'maintainer' },
         children: [
           {
             path: 'menu',
             component: () => import('@/views/dashboard/index.vue'),
-            meta: { title: '菜单管理', icon: 'Menu', requiresFullAdmin: true },
+            meta: { title: '菜单管理', icon: 'Menu', permission: 'full-admin' },
           },
           {
             path: 'role',
             component: () => import('@/views/dashboard/index.vue'),
-            meta: { title: '角色管理', icon: 'UserFilled', requiresFullAdmin: true },
+            meta: { title: '角色管理', icon: 'UserFilled', permission: 'full-admin' },
           },
           {
             path: 'announcement',
@@ -68,6 +69,11 @@ const routes = [
             path: 'download-manager',
             component: () => import('@/views/download-manager/index.vue'),
             meta: { title: '下载资源管理', icon: 'Download' },
+          },
+          {
+            path: 'metadata',
+            component: () => import('@/views/metadata/index.vue'),
+            meta: { title: '元数据管理', icon: 'FolderOpened' },
           },
         ],
       },

@@ -1,6 +1,13 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import router from '@/router'
+
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    fromNavigationGuard?: boolean
+  }
+}
 
 const axiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
@@ -8,11 +15,13 @@ const axiosInstance = axios.create({
 })
 
 /** 请求拦截：自动加 Token */
-axiosInstance.interceptors.request.use((config: any) => {
-  const userStore = useUserStore()
-  if (userStore.token) {
-    config.headers = config.headers || {}
-    config.headers.Authorization = `Bearer ${userStore.token}`
+axiosInstance.interceptors.request.use((config) => {
+  const url = config.url || ''
+  const protectedRequest = (url.startsWith('/web-api/') && url !== '/web-api/login')
+    || url === '/Passport/v2/UserInfo' || url.startsWith('/GachaLog/')
+  if (protectedRequest) {
+    const { token } = useUserStore()
+    if (token) config.headers.set('Authorization', `Bearer ${token}`)
   }
   return config
 })
@@ -26,7 +35,7 @@ axiosInstance.interceptors.response.use(
     if ('code' in res) {
       if (res.code !== 0) {
         ElMessage.error(res.message || '请求失败')
-        return Promise.reject(res.message)
+        return Promise.reject(new Error(res.message || '请求失败'))
       }
       return res.data
     }
@@ -35,7 +44,7 @@ axiosInstance.interceptors.response.use(
     if ('retcode' in res) {
       if (res.retcode !== 0) {
         ElMessage.error(res.message || '请求失败')
-        return Promise.reject(res.message)
+        return Promise.reject(new Error(res.message || '请求失败'))
       }
       return res.data
     }
@@ -45,21 +54,22 @@ axiosInstance.interceptors.response.use(
   },
   (error: any) => {
     // 处理401未授权错误
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && error.config?.headers?.get('Authorization')) {
       const userStore = useUserStore()
-      userStore.logout()
-
-      // 如果不在登录页，则跳转到登录页
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login'
+      if (error.config.headers.get('Authorization') === `Bearer ${userStore.token}`) {
+        userStore.logout()
+        if (router.currentRoute.value.meta.requiresAuth && !error.config.fromNavigationGuard) {
+          void router.replace('/login')
+        }
+        ElMessage.error('登录已过期，请重新登录')
       }
 
-      ElMessage.error('登录已过期，请重新登录')
       return Promise.reject(new Error('登录已过期'))
     }
 
-    ElMessage.error(error.message || '网络错误')
-    return Promise.reject(error)
+    const message = error.response?.data?.message || error.message || '网络错误'
+    ElMessage.error(message)
+    return Promise.reject(new Error(message))
   }
 )
 
