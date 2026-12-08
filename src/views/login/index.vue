@@ -48,10 +48,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { webLoginApi } from '@/api/auth'
-import { useRouter } from 'vue-router'
+import { exchangeWebLoginCodeApi, webLoginApi } from '@/api/auth'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 
 
@@ -68,6 +68,7 @@ const loginForm = reactive({
 })
 
 const router = useRouter()
+const route = useRoute()
 
 // 校验规则
 const rules: FormRules = {
@@ -110,6 +111,28 @@ const handleLogin = async () => {
 
   })
 }
+
+onMounted(async () => {
+  const code = route.hash.startsWith('#')
+    ? new URLSearchParams(route.hash.slice(1)).get('code')
+    : null
+  if (!code) return
+
+  loading.value = true
+  const destination = route.query.to === 'achievement' ? '/dashboard/achievement' : '/dashboard/gacha-log'
+  await router.replace('/login')
+  try {
+    const tokenSet = await exchangeWebLoginCodeApi(code)
+    const userStore = useUserStore()
+    userStore.setToken(tokenSet.AccessToken)
+    await userStore.fetchUserInfo()
+    await router.replace(destination)
+  } catch {
+    // The request interceptor reports the exchange failure to the user.
+  } finally {
+    loading.value = false
+  }
+})
 
 // 粒子配置选项
 const particleOptions = ref({
