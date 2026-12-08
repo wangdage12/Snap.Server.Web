@@ -24,6 +24,7 @@
             <el-radio-button value="overview">总览统计</el-radio-button>
             <el-radio-button value="list">详细列表</el-radio-button>
           </el-radio-group>
+          <el-button class="share-record-button" type="primary" :disabled="!selectedUid" @click="shareDialogVisible = true">分享记录</el-button>
         </div>
       </div>
     </el-card>
@@ -32,6 +33,23 @@
       :closable="false" class="metadata-alert">
       <el-button size="small" :loading="metadataLoading" @click="loadMetadata">重试</el-button>
     </el-alert>
+
+    <el-card class="filter-card">
+      <div class="filter-bar">
+        <span class="filter-label">统计时间范围</span>
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          value-format="YYYY-MM-DD"
+          format="YYYY-MM-DD"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          clearable
+        />
+        <span class="filter-result">{{ dateFilteredGachaData.length.toLocaleString() }} 条记录</span>
+      </div>
+    </el-card>
 
     <el-card v-if="loading" class="loading-card">
       <div class="loading-content">
@@ -46,7 +64,8 @@
 
     <!-- 总览统计视图 -->
     <template v-else-if="viewMode === 'overview' && metadata && gachaData.length > 0">
-      <div class="overview-grid">
+      <el-empty v-if="!dateFilteredGachaData.length" description="所选时间范围没有祈愿记录" />
+      <div v-else class="overview-grid">
         <el-card
           v-for="type in gachaTypes"
           :key="type.queryType"
@@ -138,13 +157,22 @@
       <template #header>
         <div class="card-header">
           <span>祈愿记录列表 (共{{ filteredGachaData.length }}条)</span>
+          <div class="list-filters">
           <el-select v-model="listFilterType" placeholder="筛选祈愿类型" clearable size="small" style="width: 150px">
             <el-option label="全部" :value="0" />
             <el-option v-for="type in gachaTypes" :key="type.queryType" :label="type.name" :value="type.queryType" />
           </el-select>
+          <el-select v-model="listFilterStar" placeholder="筛选星级" size="small" style="width: 130px">
+            <el-option label="全部星级" value="all" />
+            <el-option label="5 星" value="5" />
+            <el-option label="4 星" value="4" />
+            <el-option label="3 星" value="3" />
+          </el-select>
+          </div>
         </div>
       </template>
-      <el-scrollbar ref="scrollbarRef" height="550px" @end-reached="handleScrollEnd">
+      <el-empty v-if="!filteredGachaData.length" description="当前筛选条件没有祈愿记录" />
+      <el-scrollbar v-else ref="scrollbarRef" height="550px" @end-reached="handleScrollEnd">
         <el-table 
           :data="displayedListData" 
           stripe
@@ -190,12 +218,14 @@
         </div>
       </el-scrollbar>
     </el-card>
+    <ShareDialog v-model="shareDialogVisible" type="gacha" :archive="selectedUid" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, shallowRef, computed, onMounted, watch, nextTick } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
+import ShareDialog from '@/components/ShareDialog.vue'
 import { ElMessage } from 'element-plus'
 import type { ScrollbarDirection } from 'element-plus'
 import { getGachaItemsApi, type GachaItemMeta } from '@/api/metadata'
@@ -229,10 +259,13 @@ interface GachaTypeStat {
 const loading = ref(false)
 const entries = ref<GachaLogEntry[]>([])
 const selectedUid = ref<string>('')
+const shareDialogVisible = ref(false)
 const gachaData = ref<GachaLogItem[]>([])
 const viewMode = ref<'overview' | 'list'>('overview')
 const selectedType = ref<number>(301)
 const listFilterType = ref<number>(0)
+const listFilterStar = ref<'all' | '3' | '4' | '5'>('all')
+const dateRange = ref<[string, string] | null>(null)
 const metadata = shallowRef<Record<string, GachaItemMeta>>()
 const metadataLoading = ref(false)
 const metadataUnavailable = ref(false)
@@ -247,6 +280,16 @@ const savedScrollTop = ref(0) // 保存加载前的滚动位置
 // 当前选中的条目
 const currentEntry = computed(() => {
   return entries.value.find(e => e.Uid === selectedUid.value)
+})
+
+const dateFilteredGachaData = computed(() => {
+  if (!dateRange.value) return gachaData.value
+  const start = new Date(`${dateRange.value[0]}T00:00:00`).getTime()
+  const end = new Date(`${dateRange.value[1]}T23:59:59.999`).getTime()
+  return gachaData.value.filter(item => {
+    const time = new Date(item.Time).getTime()
+    return time >= start && time <= end
+  })
 })
 
 // 获取元数据
@@ -282,11 +325,14 @@ function getItemIcon(itemId: number): string {
 
 // 获取品质样式类
 function getQualityClass(itemId: number): string {
-  const item = metadata.value?.[String(itemId)]
-  const quality = item?.quality || 3
+  const quality = getQuality(itemId)
   if (quality >= 5) return 'star5'
   if (quality === 4) return 'star4'
   return 'star3'
+}
+
+function getQuality(itemId: number): number {
+  return metadata.value?.[String(itemId)]?.quality || 3
 }
 
 // 根据抽数计算渐变颜色，5星列表的标签颜色
@@ -368,8 +414,8 @@ const gachaTypes = computed<GachaTypeStatExt[]>(() => {
     }
   })
   
-  // 按时间正序排序（从旧到新）
-  const sortedData = [...gachaData.value].sort((a, b) => new Date(a.Time).getTime() - new Date(b.Time).getTime())
+  // 按记录 ID 正序处理，使保底顺序与客户端一致
+  const sortedData = [...dateFilteredGachaData.value].sort((a, b) => a.Id - b.Id)
   
   // 每种类型的当前抽数计数器
   const pityCounters: Record<number, number> = {}
@@ -447,10 +493,16 @@ const selectedTypeStat = computed<GachaTypeStatExt | undefined>(() => {
 
 // 列表过滤后的数据
 const filteredGachaData = computed(() => {
-  let data = [...gachaData.value]
+  let data = [...dateFilteredGachaData.value]
   
   if (listFilterType.value > 0) {
     data = data.filter(item => gachaTypeToQueryType(item.GachaType) === listFilterType.value)
+  }
+
+  if (listFilterStar.value !== 'all') {
+    data = data.filter(item => listFilterStar.value === '5'
+      ? getQuality(item.ItemId) >= 5
+      : getQuality(item.ItemId) === Number(listFilterStar.value))
   }
   
   // 按时间倒序排列
@@ -505,7 +557,7 @@ function resetListDisplay() {
 }
 
 // 监听筛选条件变化，重置列表显示
-watch(listFilterType, () => {
+watch([listFilterType, listFilterStar, dateRange], () => {
   resetListDisplay()
 })
 
@@ -582,6 +634,29 @@ onMounted(() => {
   margin-bottom: 20px;
 }
 
+.filter-card {
+  margin-bottom: 20px;
+}
+
+.filter-bar,
+.list-filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.filter-label {
+  color: var(--text-color);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.filter-result {
+  color: var(--text-color);
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
 .header-content {
   display: flex;
   justify-content: space-between;
@@ -594,6 +669,16 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.right-section {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.share-record-button {
+  height: 32px;
 }
 
 .uid-select {
@@ -747,6 +832,10 @@ onMounted(() => {
   align-items: center;
 }
 
+.list-filters {
+  justify-content: flex-end;
+}
+
 .item-cell {
   display: flex;
   align-items: center;
@@ -837,6 +926,17 @@ onMounted(() => {
   .left-section,
   .right-section {
     justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .filter-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .list-filters {
+    justify-content: stretch;
+    flex-wrap: wrap;
   }
   
   .uid-select {
