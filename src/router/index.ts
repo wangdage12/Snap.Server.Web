@@ -24,6 +24,11 @@ const routes: RouteRecordRaw[] = [
     meta: { hidden: true }
   },
   {
+    path: '/share/:id',
+    component: () => import('@/views/share/index.vue'),
+    meta: { hidden: true }
+  },
+  {
     path: '/dashboard',
     component: DefaultLayout,
     meta: { requiresAuth: true },
@@ -43,6 +48,11 @@ const routes: RouteRecordRaw[] = [
         path: 'gacha-log',
         component: () => import('@/views/gacha-log/index.vue'),
         meta: { title: '祈愿记录', icon: 'TrendCharts' },
+      },
+      {
+        path: 'achievement',
+        component: () => import('@/views/achievement/index.vue'),
+        meta: { title: '成就', icon: 'Trophy' },
       },
       {
         path: 'system',

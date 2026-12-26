@@ -19,6 +19,7 @@ axiosInstance.interceptors.request.use((config) => {
   const url = config.url || ''
   const protectedRequest = (url.startsWith('/web-api/') && url !== '/web-api/login')
     || url === '/Passport/v2/UserInfo' || url.startsWith('/GachaLog/')
+    || url.startsWith('/Achievement/') || url === '/Share/Create'
   if (protectedRequest) {
     const { token } = useUserStore()
     if (token) config.headers.set('Authorization', `Bearer ${token}`)

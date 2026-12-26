@@ -23,3 +23,17 @@ export function webLoginApi(data: WebLoginParams) {
     data,
   })
 }
+
+export interface WebTokenSet {
+  AccessToken: string
+  RefreshToken: string
+  ExpiresIn: number
+}
+
+export function exchangeWebLoginCodeApi(code: string): Promise<WebTokenSet> {
+  return request({
+    url: '/Passport/v2/WebLoginCode/Exchange',
+    method: 'post',
+    data: { Code: code },
+  }) as unknown as Promise<WebTokenSet>
+}
