@@ -53,10 +53,11 @@
           </template>
         </el-table-column>
         <el-table-column prop="count" label="404 次数" width="94" />
-        <el-table-column label="上传者" width="150">
-          <template #default="{ row }"
-            ><el-tag :type="row.author ? 'success' : 'info'">{{ row.author || '待上传' }}</el-tag></template
-          >
+        <el-table-column label="上传者" min-width="210">
+          <template #default="{ row }">
+            <span v-if="row.author" class="username">{{ row.author }}</span>
+            <el-tag v-else type="info">待上传</el-tag>
+          </template>
         </el-table-column>
         <el-table-column label="操作" :width="admin ? 300 : 96" fixed="right">
           <template #default="{ row }">
