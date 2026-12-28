@@ -64,7 +64,9 @@
         </el-select>
         <el-tag v-if="before === null" type="info">文件不存在</el-tag>
         <span class="grow muted">{{
-          mode === 'json' ? '右侧可编辑 · Ctrl+Space 获取字段提示' : '右侧为当前编辑结果'
+          mode === 'json'
+            ? '悬停查看 ID 名称 · Ctrl+Space 补全字段或 ID'
+            : '右侧为当前编辑结果 · 编辑数字时可按名称查找 ID'
         }}</span>
         <el-tag v-if="draft === null" type="danger">文件已删除</el-tag>
         <el-dropdown @command="loadVersion">
@@ -81,6 +83,7 @@
           v-if="openedJson"
           v-show="mode === 'json'"
           :path="path"
+          :lookup="lookup"
           :before="before"
           :after="draft"
           @update="draft = $event"
@@ -93,6 +96,7 @@
           v-else-if="mode === 'tree' && !error"
           :key="selected + reset"
           :path="path"
+          :lookup="lookup"
           :before="before"
           :after="draft"
           :label="labels[selected]"
@@ -144,11 +148,13 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { metadata, type Content, type Detail, type Version } from '@/api/workspace'
 import { pretty } from './json'
+import type { Lookup } from './references'
 import VisualDiff from './VisualDiff.vue'
 const JsonDiff = defineAsyncComponent(() => import('./JsonDiff.vue'))
 const props = defineProps<{
   path: string
   files: string[]
+  lookup: Lookup
   seed?: string
   admin: boolean
   base: Content

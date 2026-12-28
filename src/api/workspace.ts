@@ -1,9 +1,15 @@
 import request from '@/utils/request'
 
 export interface ImageItem {
+  description: string
   count: number
   version: string
   author: string | null
+}
+export interface MetadataReference {
+  id: string
+  kind: string
+  name: string
 }
 export interface Project {
   id: string
@@ -81,6 +87,8 @@ export const projects = {
   archive: (id: string) => download(`${images}/archives/${id}`, `static-${id}.zip`),
 }
 export const metadata = {
+  references: (locale: string): Promise<MetadataReference[]> =>
+    request.get(meta + '/references', { params: { locale }, ...options }),
   catalog: (): Promise<Catalog> => request.get(meta, options),
   file: (path: string): Promise<{ base: Content; text: Content }> =>
     request.get(meta + '/file', { params: { path }, ...options }),

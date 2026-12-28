@@ -177,6 +177,7 @@
       :key="session.path"
       v-bind="session"
       :files="catalog?.files ?? []"
+      :lookup="lookup"
       :admin="admin"
       @switch="session = $event"
       @close="session = undefined"
@@ -201,6 +202,7 @@ import { useUserStore } from '@/stores/user'
 import { hasDashboardPermission } from '@/router/access'
 import EditorDialog from './EditorDialog.vue'
 import { avatarTemplate } from './avatarTemplate'
+import { buildLookup } from './references'
 
 const user = useUserStore()
 const admin = computed(() => hasDashboardPermission(user.userInfo, 'full-admin'))
@@ -215,6 +217,31 @@ const session = shallowRef<{
   peer?: number
   seed?: string
 }>()
+const lookup = shallowRef(buildLookup([]))
+// Reuse the index between files in one language, but never across revisions.
+let lookupKey = ''
+watch([session, () => catalog.value?.revision], async ([file, revision], _, onCleanup) => {
+  if (!file) return
+  const parts = file.path.split('/')
+  const language = parts.length > 2 ? parts[1]! : 'CHS'
+  const key = revision + '/' + language
+  if (lookupKey === key) return
+  lookupKey = ''
+  lookup.value = buildLookup([])
+  let active = true
+  onCleanup(() => {
+    active = false
+  })
+  try {
+    const items = await metadata.references(language)
+    if (active) {
+      lookup.value = buildLookup(items)
+      lookupKey = key
+    }
+  } catch {
+    // The request interceptor reports failure. Keep editing available.
+  }
+})
 const tab = ref('files'),
   page = ref(1),
   search = ref(''),

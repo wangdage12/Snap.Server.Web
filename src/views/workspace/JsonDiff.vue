@@ -9,14 +9,61 @@ import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
 import { useThemeStore } from '@/stores/theme'
 import { container, decode, kind, type Node } from './json'
 import type { Content } from '@/api/workspace'
+import { idField, integerAt, preferredKind, referenceName, type Lookup } from './references'
 import { describe, fileFields, nested, type Fields } from './metadataFields'
 
-const props = defineProps<{ path: string; before: Content; after: Content }>()
+const props = defineProps<{ path: string; before: Content; after: Content; lookup: Lookup }>()
 const emit = defineEmits<{ update: [text: string] }>()
 const theme = useThemeStore()
 const host = ref<HTMLElement>()
 let editor: monaco.editor.IStandaloneDiffEditor
 let left: monaco.editor.ITextModel, right: monaco.editor.ITextModel
+const providers: monaco.IDisposable[] = []
+function registerReferences() {
+  providers.push(
+    monaco.languages.registerCompletionItemProvider('json', {
+      triggerCharacters: [...'0123456789'],
+      provideCompletionItems(model, position, context) {
+        if (model !== right) return
+        const line = position.lineNumber
+        const token = integerAt(model.getLineContent(line), position.column)
+        if (!token) return
+        const manual = context.triggerKind === monaco.languages.CompletionTriggerKind.Invoke
+        if (!manual && !idField(token.field) && token.id.length < 3) return
+        const kind = preferredKind(props.path, token.field)
+        const matches = props.lookup.search(token.id, kind)
+        const range = new monaco.Range(line, token.start, line, token.end)
+        return {
+          incomplete: true,
+          suggestions: matches.map((item, index) => ({
+            label: { label: item.id, description: referenceName(item) },
+            kind: monaco.languages.CompletionItemKind.Reference,
+            insertText: item.id,
+            filterText: item.id,
+            sortText: String(index).padStart(2, '0'),
+            range,
+          })),
+        }
+      },
+    }),
+  )
+  providers.push(
+    monaco.languages.registerHoverProvider('json', {
+      provideHover(model, position) {
+        if (model !== left && model !== right) return
+        const line = position.lineNumber
+        const token = integerAt(model.getLineContent(line), position.column)
+        if (!token) return
+        const name = props.lookup.names(token.id, preferredKind(props.path, token.field))
+        if (!name) return
+        return {
+          range: new monaco.Range(line, token.start, line, token.end),
+          contents: [{ value: name.replace(/[^\p{L}\p{N}\s·]/gu, (char) => '\\' + char), isTrusted: false }],
+        }
+      },
+    }),
+  )
+}
 const scheme = () => (theme.isDark ? 'vs-dark' : 'vs')
 type Schema = monaco.languages.json.JSONSchema
 const types: Record<string, string> = {
@@ -90,6 +137,7 @@ onMounted(() => {
   })
   right.updateOptions({ tabSize: 2, insertSpaces: true })
   editor.setModel({ original: left, modified: right })
+  registerReferences()
   right.onDidChangeContent(() => {
     if (right.getValue() !== (props.after ?? '')) emit('update', right.getValue())
   })
@@ -107,6 +155,7 @@ watch(
 )
 watch(scheme, (theme) => monaco.editor.setTheme(theme))
 onBeforeUnmount(() => {
+  providers.forEach((provider) => provider.dispose())
   editor?.setModel(null)
   editor?.dispose()
   left?.dispose()

@@ -4,6 +4,28 @@ import { stringify } from 'lossless-json'
 import { cloneNode, decode, pairs } from '../src/views/workspace/json.ts'
 import { avatarTemplate } from '../src/views/workspace/avatarTemplate.ts'
 import { describe, fileFields, nested } from '../src/views/workspace/metadataFields.ts'
+import { buildLookup, integerAt, preferredKind } from '../src/views/workspace/references.ts'
+
+test('reference lookup ranks IDs by context and accepts names without losing large integers', () => {
+  const lookup = buildLookup([
+    { id: '5001', kind: '怪物', name: '测试怪物' },
+    { id: '5001', kind: '物品', name: '测试物品' },
+    { id: '9007199254740993', kind: '角色', name: '测试角色' },
+  ])
+  const kind = preferredKind('Genshin/CHS/Achievement.json', 'Id', 'FinishReward')
+  assert.equal(lookup.search('500', kind)[0].name, '测试物品')
+  assert.equal(lookup.names('5001', kind), '物品 · 测试物品')
+  assert.equal(lookup.search('5001').length, 2)
+  assert.equal(lookup.search('角色')[0].id, '9007199254740993')
+  assert.equal(lookup.names('9999'), '')
+})
+
+test('Monaco replaces the full integer and excludes JSON strings and fractional values', () => {
+  const line = '  "ItemId": 12345,'
+  assert.deepEqual(integerAt(line, 15), { id: '12345', start: 13, end: 18, field: 'ItemId' })
+  assert.equal(integerAt('  "Drops": [12, 345]', 19).field, 'Drops')
+  for (const value of ['"12345"', '12.345', '123e3', '-1234']) assert.equal(integerAt(value, 4), undefined)
+})
 
 test('restoring an unchanged node never shares the baseline or rounds its numbers', () => {
   const text = '{"items":[{"Id":9007199254740993123,"ratio":1.00000000000000001,"name":"old"}]}'

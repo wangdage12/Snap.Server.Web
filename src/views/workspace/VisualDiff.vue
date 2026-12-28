@@ -47,8 +47,14 @@
             }}
           </div>
         </div>
-        <div class="before">{{ summary(row.a) }}</div>
-        <div class="after">{{ summary(row.b) }}</div>
+        <div class="before">
+          {{ summary(row.a) }}
+          <div class="reference">{{ nameFor(row.a, row) }}</div>
+        </div>
+        <div class="after">
+          {{ summary(row.b) }}
+          <div class="reference">{{ nameFor(row.b, row) }}</div>
+        </div>
         <div class="actions">
           <el-button v-if="container(row.a) || container(row.b)" link type="primary" @click="enter(row)"
             >展开</el-button
@@ -100,6 +106,25 @@
             inactive-value="false"
             :active-text="value"
           />
+          <template v-else-if="type === '数字'">
+            <el-autocomplete
+              v-model="value"
+              style="width: 100%"
+              :fetch-suggestions="suggestions"
+              :debounce="100"
+              :trigger-on-focus="false"
+              :fit-input-width="true"
+              placeholder="输入数字，或按名称查找 ID"
+            >
+              <template #default="{ item }">
+                <code>{{ item.value }}</code
+                >　{{ item.label }}
+              </template>
+            </el-autocomplete>
+            <div class="reference">
+              {{ lookup.names(value, preferredKind(path, editingField, parentField)) }}
+            </div>
+          </template>
           <el-input v-else v-model="value" type="textarea" :autosize="{ minRows: 2, maxRows: 12 }" />
         </el-form-item>
         <el-button type="primary" native-type="submit">应用</el-button>
@@ -111,12 +136,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { stringify } from 'lossless-json'
+import { isLosslessNumber, stringify } from 'lossless-json'
 import { child, cloneNode, container, decode, kind, pairs, summary, type Node, type Pair } from './json'
 import type { Content } from '@/api/workspace'
 import { describe, fileFields, nested } from './metadataFields'
+import { idField, preferredKind, referenceName, type Lookup } from './references'
 
-const props = defineProps<{ path: string; before: Content; after: Content; label: string }>()
+const props = defineProps<{ path: string; before: Content; after: Content; label: string; lookup: Lookup }>()
 const emit = defineEmits<{ update: [text: Content] }>()
 const trail = ref<(Pair & { field?: string })[]>([]),
   page = ref(1),
@@ -136,6 +162,20 @@ function fieldKey(pair: Pair) {
   const parent = pair.right === undefined ? left.value : right.value
   return Array.isArray(parent) ? undefined : (pair.right ?? pair.left)
 }
+const parentField = computed(
+  () =>
+    trail.value
+      .map((step) => step.field)
+      .filter(Boolean)
+      .pop() ?? '',
+)
+function nameFor(node: Node, pair: Pair) {
+  if (!isLosslessNumber(node)) return ''
+  const key = fieldKey(pair) ?? parentField.value
+  return idField(key)
+    ? props.lookup.names(node.toString(), preferredKind(props.path, key, parentField.value))
+    : ''
+}
 const canEdit = computed(() => !trail.value.length || right.value !== undefined)
 const rows = computed(() =>
   pairs(left.value, right.value).flatMap((pair) => {
@@ -149,7 +189,9 @@ const rows = computed(() =>
     if (changedOnly.value && !diff) return []
     if (
       search.value &&
-      ![pair.label, description, old, next].some((s) => s?.toLowerCase().includes(search.value.toLowerCase()))
+      ![pair.label, description, old, next, nameFor(a, pair), nameFor(b, pair)].some((s) =>
+        s?.toLowerCase().includes(search.value.toLowerCase()),
+      )
     )
       return []
     return [{ ...pair, a, b, diff, description }]
@@ -213,20 +255,32 @@ const editing = ref(false),
   keyName = ref(''),
   type = ref('文本'),
   value = ref('')
-let field: string | undefined
+const field = ref<string>()
+const editingField = computed(() =>
+  Array.isArray(right.value)
+    ? parentField.value
+    : adding.value
+      ? keyName.value
+      : (field.value ?? parentField.value),
+)
+function suggestions(query: string, done: (items: { value: string; label: string }[]) => void) {
+  const kind = preferredKind(props.path, editingField.value, parentField.value)
+  const matches = props.lookup.search(query, kind)
+  done(matches.map((item) => ({ value: item.id, label: referenceName(item) })))
+}
 function resetValue() {
   value.value = defaults[type.value]!
 }
 function add() {
   adding.value = true
   keyName.value = ''
-  type.value = '文本'
+  type.value = Array.isArray(right.value) && idField(parentField.value) ? '数字' : '文本'
   resetValue()
   editing.value = true
 }
 function edit(key?: string) {
   adding.value = false
-  field = key
+  field.value = key
   const v = key === undefined ? right.value : child(right.value, key)
   type.value = v === undefined ? '对象' : kind(v)
   value.value = typeof v === 'string' ? v : (stringify(v, null, 2) ?? '{}')
@@ -240,7 +294,7 @@ function save() {
       const key = Array.isArray(right.value) ? String(right.value.length) : keyName.value
       if (child(right.value, key) !== undefined) throw Error('字段已存在')
       set(key, v)
-    } else if (field !== undefined) set(field, v)
+    } else if (field.value !== undefined) set(field.value, v)
     else if (!trail.value.length) emit('update', stringify(v, null, 2)!)
     else {
       const parent = trail.value.slice(0, -1).reduce<Node>((node, p) => child(node, p.right), draft.value)
@@ -254,6 +308,12 @@ function save() {
 }
 </script>
 <style scoped>
+.reference {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-color-primary);
+  overflow-wrap: anywhere;
+}
 .visual {
   padding: 12px;
   min-width: 670px;

@@ -34,7 +34,7 @@
           <el-radio-button value="missing">待上传</el-radio-button>
           <el-radio-button value="done">已上传</el-radio-button>
         </el-radio-group>
-        <el-input class="grow" clearable v-model="search" placeholder="按目录或文件名搜索" />
+        <el-input class="grow" clearable v-model="search" placeholder="按资源说明、目录或文件名搜索" />
       </div>
       <el-table
         :data="filtered.slice((page - 1) * 30, page * 30)"
@@ -45,10 +45,12 @@
             : '暂无任务。导入日志后，同一路径出现 4 次及以上 404 的图片会列在这里。'
         "
       >
-        <el-table-column label="资源路径" min-width="280">
-          <template #default="{ row }"
-            ><span class="path">{{ row.path }}</span></template
-          >
+        <el-table-column label="资源说明与路径" min-width="280">
+          <template #default="{ row }">
+            <strong v-if="row.description">{{ row.description }}</strong>
+            <span v-else class="muted">暂无匹配的元数据</span>
+            <div class="path">{{ row.path }}</div>
+          </template>
         </el-table-column>
         <el-table-column prop="count" label="404 次数" width="94" />
         <el-table-column label="上传者" width="150">
@@ -120,7 +122,7 @@ const filtered = computed(() =>
   rows.value.filter(
     (r) =>
       (!filter.value || !!r.author === (filter.value === 'done')) &&
-      r.path.toLowerCase().includes(search.value.toLowerCase()),
+      [r.path, r.description].some((text) => text?.toLowerCase().includes(search.value.toLowerCase())),
   ),
 )
 watch([search, filter], () => (page.value = 1))
