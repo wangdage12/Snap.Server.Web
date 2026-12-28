@@ -9,11 +9,15 @@
         </div>
       </div>
       <el-button @click="refresh()">刷新</el-button>
-      <el-button v-if="pack" @click="download()"
-        >再次下载 · {{ new Date(pack.expires * 1000).toLocaleTimeString() }} 到期</el-button
+      <el-button v-if="pack && !exportState" @click="download(pack)"
+        >再次下载 · {{ new Date(pack.expires * 1000).toLocaleString() }} 到期</el-button
       >
-      <el-button type="primary" :disabled="!catalog?.files.length" @click="download(true)"
-        >打包并下载 ZIP</el-button
+      <el-button
+        type="primary"
+        :loading="!!exportState"
+        :disabled="!catalog?.files.length"
+        @click="startExport"
+        >{{ exportState || '打包并下载 ZIP' }}</el-button
       >
     </div>
     <div v-if="catalog?.latest && catalog.latest !== catalog.source" class="panel bar">
@@ -174,7 +178,7 @@
       v-bind="session"
       :files="catalog?.files ?? []"
       :admin="admin"
-      @switch="open"
+      @switch="session = $event"
       @close="session = undefined"
       @saved="saved"
     />
@@ -182,7 +186,7 @@
 </template>
 <script setup lang="ts">
 import './workspace.css'
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   metadata,
@@ -344,12 +348,75 @@ function saved() {
   page.value = 1
   void refresh()
 }
-function download(create = false) {
-  return run(async () => {
-    if (create || !pack.value || pack.value.expires * 1000 <= Date.now()) pack.value = await metadata.pack()
-    await metadata.download(pack.value.token)
-  })
+const exportState = ref('')
+const exportKey = 'metadata-export:' + user.userInfo?.UserName
+let poll: ReturnType<typeof setTimeout> | undefined
+let expiry: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+
+async function download(result: Export) {
+  if (result.expires * 1000 <= Date.now()) {
+    pack.value = undefined
+    ElMessage.warning('下载已过期，请重新打包')
+    return
+  }
+  exportState.value = '正在下载 ZIP'
+  try {
+    await metadata.download(result.token)
+  } catch {
+    // Keep the completed package available for another download attempt.
+  } finally {
+    exportState.value = ''
+  }
 }
+async function pollExport(id: string) {
+  if (disposed) return
+  try {
+    const job = await metadata.exportStatus(id)
+    if (disposed) return
+    if (job.status === 'queued' || job.status === 'running') {
+      exportState.value = job.status === 'queued' ? '已排队' : '正在打包 ZIP'
+      poll = setTimeout(() => pollExport(id), 2000)
+      return
+    }
+    sessionStorage.removeItem(exportKey)
+    if (job.status === 'failed') {
+      exportState.value = ''
+      ElMessage.error(job.message)
+    } else if (job.status === 'ready') {
+      pack.value = job
+      clearTimeout(expiry)
+      expiry = setTimeout(() => (pack.value = undefined), Math.max(0, job.expires * 1000 - Date.now()))
+      await download(job)
+    }
+  } catch {
+    exportState.value = ''
+    sessionStorage.removeItem(exportKey)
+  }
+}
+async function startExport() {
+  if (!catalog.value || exportState.value) return
+  exportState.value = '正在提交打包任务'
+  try {
+    const { id } = await metadata.pack(catalog.value.revision)
+    sessionStorage.setItem(exportKey, id)
+    await pollExport(id)
+  } catch {
+    exportState.value = ''
+  }
+}
+onMounted(() => {
+  const id = sessionStorage.getItem(exportKey)
+  if (id && /^[a-f0-9]{32}$/.test(id)) {
+    exportState.value = '正在查询打包进度'
+    void pollExport(id)
+  }
+})
+onUnmounted(() => {
+  disposed = true
+  clearTimeout(poll)
+  clearTimeout(expiry)
+})
 async function overwrite() {
   const source = catalog.value?.latest,
     revision = catalog.value?.revision

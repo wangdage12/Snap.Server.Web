@@ -1,4 +1,4 @@
-import { isLosslessNumber, parse, stringify, type LosslessNumber } from 'lossless-json'
+import { isLosslessNumber, parse, splitNumber, stringify, type LosslessNumber } from 'lossless-json'
 import type { Content } from '@/api/workspace'
 
 export type Value = string | boolean | null | LosslessNumber | Value[] | { [key: string]: Value }
@@ -6,6 +6,9 @@ export type Node = Value | undefined
 
 export function decode(text: Content): Node {
   return text === null ? undefined : (parse(text) as Value)
+}
+export function cloneNode(value: Node): Node {
+  return value === undefined ? undefined : decode(stringify(value)!)
 }
 export function pretty(text: Content): Content {
   return text === null ? null : stringify(decode(text), null, 2)!
@@ -48,7 +51,12 @@ export function pairs(a: Node, b: Node): Pair[] {
         const map = new Map<string, string>()
         rows.forEach((row, i) => {
           const id = child(row, field)
-          if (typeof id === 'string' || isLosslessNumber(id)) map.set(stringify(id)!, String(i))
+          if (typeof id === 'string') map.set(stringify(id)!, String(i))
+          else if (isLosslessNumber(id)) {
+            // Match 1, 1.0 and 1e0 without converting the identifier to a JS number.
+            const { sign, digits, exponent } = splitNumber(id.toString())
+            map.set(sign + digits + 'e' + exponent, String(i))
+          }
         })
         return map
       })
@@ -56,7 +64,7 @@ export function pairs(a: Node, b: Node): Pair[] {
         right = indexes[1]!
       if (left.size !== a.length || right.size !== b.length) continue
       return Array.from(new Set([...right.keys(), ...left.keys()]), (id) => ({
-        label: field + '=' + id,
+        label: field + '=' + stringify(child(child(b, right.get(id)) ?? child(a, left.get(id)), field)),
         left: left.get(id),
         right: right.get(id),
       }))

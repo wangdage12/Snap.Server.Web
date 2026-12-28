@@ -112,7 +112,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { stringify } from 'lossless-json'
-import { child, container, decode, kind, pairs, summary, type Node, type Pair } from './json'
+import { child, cloneNode, container, decode, kind, pairs, summary, type Node, type Pair } from './json'
 import type { Content } from '@/api/workspace'
 import { describe, fileFields, nested } from './metadataFields'
 
@@ -190,7 +190,7 @@ function set(key: string, v: Node) {
 }
 function restore(row: Pair) {
   if (row.right !== undefined) write(right.value, row.right, undefined)
-  if (row.left !== undefined) write(right.value, row.left, child(left.value, row.left), true)
+  if (row.left !== undefined) write(right.value, row.left, cloneNode(child(left.value, row.left)), true)
   update()
 }
 function move(index: number) {

@@ -1,7 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { stringify } from 'lossless-json'
+import { cloneNode, decode, pairs } from '../src/views/workspace/json.ts'
 import { avatarTemplate } from '../src/views/workspace/avatarTemplate.ts'
 import { describe, fileFields, nested } from '../src/views/workspace/metadataFields.ts'
+
+test('restoring an unchanged node never shares the baseline or rounds its numbers', () => {
+  const text = '{"items":[{"Id":9007199254740993123,"ratio":1.00000000000000001,"name":"old"}]}'
+  const original = decode(text)
+  const draft = cloneNode(original)
+  assert.equal(stringify(draft), text)
+  draft.items[0].name = 'edited'
+  assert.equal(stringify(original), text)
+  assert.equal(cloneNode(undefined), undefined)
+  assert.equal(cloneNode(null), null)
+})
+
+test('numeric identifiers match across decimal notation and remain distinct from strings', () => {
+  const left = decode('[{"Id":1.0},{"Id":2.00},{"Id":"1"},{"Id":9007199254740993}]')
+  const right = decode('[{"Id":2e0},{"Id":1},{"Id":9007199254740993.0},{"Id":"1"}]')
+  assert.deepEqual(
+    pairs(left, right).map((row) => row.left),
+    ['1', '0', '3', '2'],
+  )
+})
 
 function note(file, ...parts) {
   const key = parts.pop()

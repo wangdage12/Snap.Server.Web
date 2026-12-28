@@ -15,6 +15,8 @@
       <el-select
         v-else-if="variants.length > 1"
         :model-value="path"
+        :disabled="busy"
+        :loading="busy"
         style="margin-left: 12px; width: 108px"
         aria-label="切换文件语言"
         size="small"
@@ -23,7 +25,7 @@
         <el-option v-for="file in variants" :key="file" :label="file.split('/')[1]" :value="file" />
       </el-select>
     </template>
-    <div v-loading="busy">
+    <div v-loading="busy" :inert="busy">
       <el-alert
         v-if="detail?.reviewed"
         :type="detail.status === 'approved' ? 'success' : 'info'"
@@ -154,13 +156,23 @@ const props = defineProps<{
   change?: Detail
   peer?: number
 }>()
-const emit = defineEmits<{ close: []; saved: []; switch: [path: string] }>()
+const emit = defineEmits<{
+  close: []
+  saved: []
+  switch: [file: { path: string; base: Content; text: Content }]
+}>()
 const variants = computed(() => {
   const relative = props.path.split('/').slice(2).join('/')
   return relative ? props.files.filter((file) => file.split('/').slice(2).join('/') === relative) : []
 })
 async function switchLanguage(path: string) {
-  if (await leave()) emit('switch', path)
+  if (path === props.path || busy.value) return
+  await run(async () => {
+    const file = await metadata.file(path)
+    if (!mounted) return
+    if (dirty.value && !(await confirmAction('切换语言将丢弃当前文件未提交的编辑，是否继续？'))) return
+    if (mounted) emit('switch', { path, ...file })
+  })
 }
 const labels: Record<Version, string> = {
   base: '对比基准',
@@ -220,7 +232,7 @@ const error = computed(() => {
   }
 })
 const formatted = computed(() => (error.value ? draft.value : pretty(draft.value)))
-const dirty = computed(() => draft.value !== initial.value || !!comment.value)
+const dirty = computed(() => draft.value !== initial.value || !!comment.value || !!props.seed)
 function confirmAction(message: string) {
   return ElMessageBox.confirm(message, '确认操作', {
     confirmButtonText: '确认',
@@ -241,7 +253,11 @@ function warn(e: BeforeUnloadEvent) {
   if (dirty.value) e.preventDefault()
 }
 onMounted(() => window.addEventListener('beforeunload', warn))
-onBeforeUnmount(() => window.removeEventListener('beforeunload', warn))
+let mounted = true
+onBeforeUnmount(() => {
+  mounted = false
+  window.removeEventListener('beforeunload', warn)
+})
 async function replace(text: Content) {
   if (dirty.value && !(await confirmAction('覆盖右侧未提交的编辑？'))) return
   draft.value = text
@@ -264,11 +280,13 @@ async function importFile() {
   if (!file) return
   input.value!.value = ''
   if (file.size > 64 * 1024 * 1024) return ElMessage.error('文件超过 64 MiB')
-  try {
-    await replace(pretty(await file.text()))
-  } catch (e) {
-    ElMessage.error('JSON 无效：' + e)
-  }
+  await run(async () => {
+    try {
+      await replace(pretty(await file.text()))
+    } catch (e) {
+      ElMessage.error('JSON 无效：' + e)
+    }
+  })
 }
 async function run(fn: () => Promise<void>) {
   if (busy.value) return

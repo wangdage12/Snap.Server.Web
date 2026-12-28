@@ -43,12 +43,16 @@ export interface Export {
   token: string
   expires: number
 }
+export type ExportJob =
+  | { id: string; status: 'queued' | 'running' }
+  | { id: string; status: 'failed'; message: string }
+  | ({ id: string; status: 'ready' } & Export)
 const images = '/web-api/workspace/images'
 const meta = '/web-api/workspace/metadata'
 const options = { timeout: 180000 }
 
 async function download(url: string, filename: string) {
-  const blob: Blob = await request.get(url, { ...options, responseType: 'blob' })
+  const blob: Blob = await request.get(url, { timeout: 0, responseType: 'blob' })
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
   link.download = filename
@@ -94,6 +98,7 @@ export const metadata = {
   ) => request.post(`${meta}/changes/${id}/review`, { base, status, comment, text, resolved }, options),
   overwrite: (source: string, revision: number) =>
     request.post(meta + '/overwrite', { source, revision }, options),
-  pack: (): Promise<Export> => request.post(meta + '/exports', {}, options),
+  pack: (revision: number): Promise<ExportJob> => request.post(meta + '/exports', { revision }),
+  exportStatus: (id: string): Promise<ExportJob> => request.get(`${meta}/exports/${id}/status`),
   download: (token: string) => download(meta + '/exports/' + token, 'Genshin.zip'),
 }
