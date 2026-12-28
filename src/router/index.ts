@@ -55,6 +55,16 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '成就', icon: 'Trophy' },
       },
       {
+        path: 'image-project',
+        component: () => import('@/views/workspace/ImageProject.vue'),
+        meta: { title: '图片资源', icon: 'Picture', permission: 'developer' },
+      },
+      {
+        path: 'metadata-editor',
+        component: () => import('@/views/workspace/MetadataEditor.vue'),
+        meta: { title: '元数据编辑', icon: 'EditPen', permission: 'developer' },
+      },
+      {
         path: 'system',
         component: () => import('@/components/RouterViewPlaceholder.vue'),
         redirect: '/dashboard/system/metadata',
