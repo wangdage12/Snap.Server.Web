@@ -24,6 +24,7 @@ export interface Change {
   path: string
   author_id: string
   author: string
+  description: string
   created: string
   status: Status
   base: Content
@@ -37,6 +38,7 @@ export interface Change {
 export type Version = 'original' | 'submitted' | 'base' | 'proposal' | 'final' | 'peer'
 export interface Detail extends Omit<Change, 'peers'> {
   texts: Record<Version, Content>
+  peerDescription?: string
 }
 export interface Catalog {
   latest: Content
@@ -92,8 +94,8 @@ export const metadata = {
   catalog: (): Promise<Catalog> => request.get(meta, options),
   file: (path: string): Promise<{ base: Content; text: Content }> =>
     request.get(meta + '/file', { params: { path }, ...options }),
-  submit: (path: string, base: Content, text: Content): Promise<number> =>
-    request.post(meta + '/changes', { path, base, text }, options),
+  submit: (path: string, base: Content, text: Content, description: string): Promise<number> =>
+    request.post(meta + '/changes', { path, base, text, description }, options),
   detail: (id: number, peer?: number): Promise<Detail> =>
     request.get(`${meta}/changes/${id}`, { params: { peer }, ...options }),
   review: (

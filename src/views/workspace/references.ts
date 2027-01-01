@@ -53,6 +53,7 @@ export function referenceName(item: MetadataReference) {
 
 export function buildLookup(items: MetadataReference[]) {
   const byId = new Map<string, MetadataReference[]>()
+  const normalized = items.map((item) => item.name.toLowerCase())
   for (const item of items) {
     const group = byId.get(item.id)
     if (group) group.push(item)
@@ -68,39 +69,56 @@ export function buildLookup(items: MetadataReference[]) {
     const query = input.trim().toLowerCase()
     if (!query && !kind) return []
     const numeric = /^\d+$/.test(query)
-    const exact = byId.get(query) ?? []
-    const preferred: MetadataReference[] = [],
-      other: MetadataReference[] = []
-    for (const item of items) {
-      if (item.id === query) continue
-      if (numeric ? !item.id.startsWith(query) : !item.name.toLowerCase().includes(query)) continue
-      if (kind && item.kind === kind) preferred.push(item)
-      else if (other.length < 20) other.push(item)
-      if (preferred.length === 20 || (!kind && other.length === 20)) break
+    // Rank exact, prefix and substring matches before truncating common names.
+    // Within each group prefer the field's kind, retaining ambiguous IDs.
+    const groups = Array.from({ length: 6 }, () => [] as MetadataReference[])
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!
+      const target = numeric ? item.id : normalized[i]!
+      const at = target.indexOf(query)
+      if (at < 0 || (numeric && at !== 0)) continue
+      const rank = target === query ? 0 : at === 0 ? 2 : 4
+      const group = groups[rank + (kind && item.kind !== kind ? 1 : 0)]!
+      if (group.length < 20) group.push(item)
+      if (groups[0]!.length === 20) break
     }
-    return [
-      ...exact.filter((item) => item.kind === kind),
-      ...exact.filter((item) => item.kind !== kind),
-      ...preferred,
-      ...other,
-    ].slice(0, 20)
+    return groups.flat().slice(0, 20)
   }
-  return { names, search }
+  function hasName(input: string) {
+    const query = input.trim().toLowerCase()
+    return !!query && normalized.some((name) => name.includes(query))
+  }
+  return { names, search, hasName }
 }
 export type Lookup = ReturnType<typeof buildLookup>
 
-// Identify an integer under the cursor without interpreting digits in strings,
-// exponents or fractions as IDs. Monaco positions are 1-based.
-export function integerAt(line: string, column: number) {
+// Consume quoted strings (including unfinished ones) as a whole. An unquoted
+// name may span several words, but never cross a JSON delimiter. Positions are
+// 1-based UTF-16 columns, like Monaco's.
+export function referenceAt(line: string, column: number) {
   const offset = column - 1
-  for (const token of line.matchAll(/"(?:[^"\\]|\\.)*"?|-?\d+(?:\.\d*)?(?:[eE][+-]?\d*)?/g)) {
-    const start = token.index!,
-      end = start + token[0].length
-    if (start > offset) break
-    if (end < offset) continue
-    if (!integer.test(token[0])) return
+  for (const token of line.matchAll(/"(?:[^"\\]|\\.)*"?|[^"{}\[\],:]+/g)) {
+    const raw = token[0]
+    const from = token.index!
+    const to = from + raw.length
+    if (from > offset) break
+    if (to < offset || raw.startsWith('"')) continue
+    const query = raw.trim()
+    const start = to - raw.trimStart().length
+    const end = start + query.length
+    if (!query || offset < start || offset > end) continue
+    if (from && !':[,'.includes(line[from - 1]!)) return
+    if (to < line.length && !',]}'.includes(line[to]!)) return
+    const numeric = integer.test(query)
+    if (!numeric && !/\p{L}/u.test(query)) return
+    if (/^(?:true|false|null|-?\d+(?:\.\d*)?[eE][+-]?\d*)$/.test(query)) return
     const prefix = line.slice(0, start)
     const field = /"([^"]+)"\s*:\s*(?:\[[\s\d,]*)?$/.exec(prefix)?.[1] ?? ''
-    return { id: token[0], start: start + 1, end: end + 1, field }
+    return { query, numeric, start: start + 1, end: end + 1, field }
   }
+}
+
+export function integerAt(line: string, column: number) {
+  const token = referenceAt(line, column)
+  if (token?.numeric) return { id: token.query, start: token.start, end: token.end, field: token.field }
 }

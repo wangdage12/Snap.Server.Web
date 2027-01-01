@@ -37,7 +37,12 @@
           <el-option label="所有语言" value="" />
           <el-option v-for="lang of languages" :key="lang" :label="lang" :value="lang" />
         </el-select>
-        <el-input class="grow" clearable v-model="search" placeholder="按文件名或目录搜索" />
+        <el-input
+          class="grow"
+          clearable
+          v-model="search"
+          :placeholder="tab === 'files' ? '按文件名或目录搜索' : '按文件名、目录或变更描述搜索'"
+        />
         <el-button v-if="tab === 'files'" type="primary" plain @click="create">新建文件</el-button>
       </div>
       <el-table
@@ -90,6 +95,12 @@
               ><strong class="username">#{{ row.id }} · {{ row.author }}</strong>
               <div class="muted">{{ new Date(row.created).toLocaleString() }}</div></template
             >
+          </el-table-column>
+          <el-table-column label="变更描述" min-width="200">
+            <template #default="{ row }">
+              <div v-if="row.description" class="change-description">{{ row.description }}</div>
+              <span v-else class="muted">—</span>
+            </template>
           </el-table-column>
           <el-table-column label="文件与冲突" min-width="260">
             <template #default="{ row }">
@@ -270,13 +281,14 @@ const languages = computed(() =>
     new Set([...(catalog.value?.files ?? []), ...all.value.map((c) => c.path)].map(language)),
   ).sort(),
 )
-function matches(path: string) {
+function matches(path: string, description = '') {
+  const query = search.value.toLowerCase()
   return (
     (!locale.value || language(path) === locale.value) &&
-    path.toLowerCase().includes(search.value.toLowerCase())
+    (path.toLowerCase().includes(query) || description.toLowerCase().includes(query))
   )
 }
-const files = computed(() => (catalog.value?.files ?? []).filter(matches))
+const files = computed(() => (catalog.value?.files ?? []).filter((path) => matches(path)))
 function peers(row: Change) {
   return Object.keys(row.peers)
     .map((id) => byId.value.get(Number(id))!)
@@ -285,7 +297,7 @@ function peers(row: Change) {
 const changes = computed(() =>
   all.value.filter(
     (r) =>
-      matches(r.path) &&
+      matches(r.path, r.description) &&
       (!status.value || status.value === r.status) &&
       (!author.value || r.author_id === author.value) &&
       (!conflicts.value || peers(r).length || (!other.value && r.conflicts.length)),
@@ -467,3 +479,13 @@ async function overwrite() {
     })
 }
 </script>
+<style scoped>
+.change-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+</style>

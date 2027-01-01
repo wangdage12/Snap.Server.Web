@@ -11,7 +11,7 @@
     </div>
     <div class="bar">
       <span class="muted">左侧 {{ kind(left) }} → 右侧 {{ kind(right) }}</span>
-      <el-button v-if="container(right)" size="small" type="primary" plain @click="add">{{
+      <el-button v-if="container(right)" size="small" type="primary" plain @click="add()">{{
         Array.isArray(right) ? '追加元素' : '添加字段'
       }}</el-button>
       <el-button v-if="canEdit" size="small" @click="edit()">修改当前节点</el-button>
@@ -41,8 +41,10 @@
                 ? '新增'
                 : row.b === undefined
                   ? '删除'
-                  : row.left !== row.right
-                    ? '移动'
+                  : row.moved
+                    ? row.modified
+                      ? '移动并修改'
+                      : '移动'
                     : '修改'
             }}
           </div>
@@ -61,6 +63,9 @@
           >
           <template v-if="row.right !== undefined">
             <el-button link @click="edit(row.right)">编辑</el-button>
+            <el-button v-if="Array.isArray(right)" link type="primary" @click="add(row.right)">
+              在前插入
+            </el-button>
             <el-button link type="danger" @click="set(row.right, undefined)">删除</el-button>
             <el-button
               v-if="Array.isArray(right) && Number(row.right) > 0"
@@ -88,7 +93,7 @@
         layout="total,prev,pager,next"
       />
     </template>
-    <el-dialog v-model="editing" append-to-body width="min(480px,94vw)" :title="adding ? '添加' : '编辑值'">
+    <el-dialog v-model="editing" append-to-body width="min(540px,94vw)" :title="editTitle">
       <el-form label-position="top" @submit.prevent="save">
         <el-form-item v-if="adding && !Array.isArray(right)" label="字段名">
           <el-input v-model="keyName" />
@@ -98,6 +103,10 @@
           ><el-select v-model="type" @change="resetValue">
             <el-option v-for="(_, t) in defaults" :key="t" :value="t" /> </el-select
         ></el-form-item>
+        <el-form-item v-if="adding && type === '对象' && template" label="对象模板">
+          <el-button type="primary" plain @click="fillTemplate">填入{{ template.name }}模板</el-button>
+          <span class="field-note">请核对占位 ID、数值和资源名</span>
+        </el-form-item>
         <el-form-item v-if="type !== '空值'" label="值">
           <el-switch
             v-if="type === '布尔'"
@@ -125,7 +134,34 @@
               {{ lookup.names(value, preferredKind(path, editingField, parentField)) }}
             </div>
           </template>
-          <el-input v-else v-model="value" type="textarea" :autosize="{ minRows: 2, maxRows: 12 }" />
+          <el-input
+            v-else-if="type === '文本'"
+            v-model="value"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 12 }"
+          />
+          <template v-else>
+            <el-input
+              ref="fragmentInput"
+              v-model="value"
+              type="textarea"
+              :autosize="{ minRows: 2, maxRows: 12 }"
+              @input="findName"
+              @click="findName"
+              @keyup.left.right.up.down="findName"
+            />
+            <div v-if="candidates.length" class="candidates">
+              <button
+                v-for="item in candidates"
+                :key="item.kind + ':' + item.id"
+                type="button"
+                @click="insertId(item.id)"
+              >
+                <code>{{ item.id }}</code
+                >　{{ referenceName(item) }}
+              </button>
+            </div>
+          </template>
         </el-form-item>
         <el-button type="primary" native-type="submit">应用</el-button>
       </el-form>
@@ -134,13 +170,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox, type InputInstance } from 'element-plus'
 import { isLosslessNumber, stringify } from 'lossless-json'
-import { child, cloneNode, container, decode, kind, pairs, summary, type Node, type Pair } from './json'
+import {
+  child,
+  cloneNode,
+  container,
+  decode,
+  kind,
+  pairs,
+  restoreArrayItem,
+  summary,
+  type Node,
+  type Pair,
+} from './json'
+import { arrayTemplate } from './arrayTemplate'
 import type { Content } from '@/api/workspace'
 import { describe, fileFields, nested } from './metadataFields'
-import { idField, preferredKind, referenceName, type Lookup } from './references'
+import { idField, preferredKind, referenceAt, referenceName, type Lookup } from './references'
 
 const props = defineProps<{ path: string; before: Content; after: Content; label: string; lookup: Lookup }>()
 const emit = defineEmits<{ update: [text: Content] }>()
@@ -177,13 +225,15 @@ function nameFor(node: Node, pair: Pair) {
     : ''
 }
 const canEdit = computed(() => !trail.value.length || right.value !== undefined)
+const aligned = computed(() => pairs(left.value, right.value))
 const rows = computed(() =>
-  pairs(left.value, right.value).flatMap((pair) => {
+  aligned.value.flatMap((pair) => {
     const a = child(left.value, pair.left),
       b = child(right.value, pair.right)
     const old = stringify(a),
       next = stringify(b)
-    const diff = old !== next || pair.left !== pair.right
+    const modified = old !== next
+    const diff = modified || !!pair.moved
     const key = fieldKey(pair)
     const description = key === undefined ? '' : describe(fields.value, key)
     if (changedOnly.value && !diff) return []
@@ -194,7 +244,7 @@ const rows = computed(() =>
       )
     )
       return []
-    return [{ ...pair, a, b, diff, description }]
+    return [{ ...pair, a, b, diff, modified, description }]
   }),
 )
 const visible = computed(() => rows.value.slice((page.value - 1) * 40, page.value * 40))
@@ -231,8 +281,9 @@ function set(key: string, v: Node) {
   update()
 }
 function restore(row: Pair) {
-  if (row.right !== undefined) write(right.value, row.right, undefined)
-  if (row.left !== undefined) write(right.value, row.left, cloneNode(child(left.value, row.left)), true)
+  if (Array.isArray(left.value) && Array.isArray(right.value))
+    restoreArrayItem(left.value, right.value, aligned.value, row)
+  else write(right.value, (row.right ?? row.left)!, cloneNode(child(left.value, row.left)))
   update()
 }
 function move(index: number) {
@@ -256,6 +307,32 @@ const editing = ref(false),
   type = ref('文本'),
   value = ref('')
 const field = ref<string>()
+const editTitle = computed(() => {
+  if (!adding.value) return '编辑值'
+  if (!Array.isArray(right.value)) return '添加字段'
+  return field.value === undefined ? '追加元素' : '在索引 ' + field.value + ' 前插入'
+})
+const template = computed(() =>
+  Array.isArray(right.value)
+    ? arrayTemplate(
+        props.path,
+        trail.value.map((step) => step.field),
+      )
+    : undefined,
+)
+async function fillTemplate() {
+  const seed = template.value
+  if (!seed) return
+  if (value.value.trim() && value.value.trim() !== '{}') {
+    try {
+      await ElMessageBox.confirm('用模板覆盖输入框中的内容？', '填入模板', { type: 'warning' })
+    } catch {
+      return
+    }
+  }
+  fragment.value = undefined
+  value.value = seed.text
+}
 const editingField = computed(() =>
   Array.isArray(right.value)
     ? parentField.value
@@ -268,13 +345,49 @@ function suggestions(query: string, done: (items: { value: string; label: string
   const matches = props.lookup.search(query, kind)
   done(matches.map((item) => ({ value: item.id, label: referenceName(item) })))
 }
+const fragmentInput = ref<InputInstance>()
+const fragment = ref<{ start: number; end: number; query: string; field: string }>()
+watch([editing, type], () => (fragment.value = undefined))
+const candidates = computed(() => {
+  const token = fragment.value
+  if (!token) return []
+  const kind = preferredKind(props.path, token.field || editingField.value, editingField.value)
+  return props.lookup.search(token.query, kind)
+})
+function findName() {
+  fragment.value = undefined
+  const area = fragmentInput.value?.textarea
+  if (!area || area.selectionStart !== area.selectionEnd) return
+  const offset = area.selectionStart
+  const start = area.value.lastIndexOf('\n', offset - 1) + 1
+  const end = area.value.indexOf('\n', offset)
+  const line = area.value.slice(start, end < 0 ? undefined : end)
+  const token = referenceAt(line, offset - start + 1)
+  if (token && !token.numeric)
+    fragment.value = { ...token, start: start + token.start - 1, end: start + token.end - 1 }
+}
+async function insertId(id: string) {
+  const token = fragment.value
+  if (!token || value.value.slice(token.start, token.end) !== token.query) return
+  value.value = value.value.slice(0, token.start) + id + value.value.slice(token.end)
+  fragment.value = undefined
+  await nextTick()
+  const pos = token.start + id.length
+  fragmentInput.value?.textarea?.focus()
+  fragmentInput.value?.textarea?.setSelectionRange(pos, pos)
+}
 function resetValue() {
   value.value = defaults[type.value]!
 }
-function add() {
+function add(before?: string) {
   adding.value = true
+  field.value = before
   keyName.value = ''
-  type.value = Array.isArray(right.value) && idField(parentField.value) ? '数字' : '文本'
+  type.value = template.value
+    ? '对象'
+    : Array.isArray(right.value) && idField(parentField.value)
+      ? '数字'
+      : '文本'
   resetValue()
   editing.value = true
 }
@@ -291,9 +404,18 @@ function save() {
     const v = type.value === '文本' ? value.value : decode(value.value)
     if (kind(v) !== type.value) throw Error('值与所选类型不符')
     if (adding.value) {
-      const key = Array.isArray(right.value) ? String(right.value.length) : keyName.value
-      if (child(right.value, key) !== undefined) throw Error('字段已存在')
-      set(key, v)
+      if (Array.isArray(right.value)) {
+        const index = field.value === undefined ? right.value.length : Number(field.value)
+        write(right.value, String(index), v, true)
+        update()
+        void nextTick(() => {
+          const position = rows.value.findIndex((row) => row.right === String(index))
+          if (position >= 0) page.value = Math.floor(position / 40) + 1
+        })
+      } else {
+        if (child(right.value, keyName.value) !== undefined) throw Error('字段已存在')
+        set(keyName.value, v)
+      }
     } else if (field.value !== undefined) set(field.value, v)
     else if (!trail.value.length) emit('update', stringify(v, null, 2)!)
     else {
@@ -308,6 +430,27 @@ function save() {
 }
 </script>
 <style scoped>
+.candidates {
+  width: 100%;
+  max-height: 150px;
+  overflow-y: auto;
+  border: 1px solid var(--el-border-color);
+}
+.candidates button {
+  display: block;
+  width: 100%;
+  border: none;
+  padding: 6px 10px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.candidates button:hover,
+.candidates button:focus {
+  background: var(--el-fill-color-light);
+}
 .reference {
   font-size: 13px;
   line-height: 1.6;

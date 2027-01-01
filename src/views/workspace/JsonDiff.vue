@@ -9,7 +9,7 @@ import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
 import { useThemeStore } from '@/stores/theme'
 import { container, decode, kind, type Node } from './json'
 import type { Content } from '@/api/workspace'
-import { idField, integerAt, preferredKind, referenceName, type Lookup } from './references'
+import { idField, integerAt, preferredKind, referenceAt, referenceName, type Lookup } from './references'
 import { describe, fileFields, nested, type Fields } from './metadataFields'
 
 const props = defineProps<{ path: string; before: Content; after: Content; lookup: Lookup }>()
@@ -20,18 +20,47 @@ let editor: monaco.editor.IStandaloneDiffEditor
 let left: monaco.editor.ITextModel, right: monaco.editor.ITextModel
 const providers: monaco.IDisposable[] = []
 function registerReferences() {
+  // IME commits and pasted names don't reliably fire Monaco's word triggers.
+  const modified = editor.getModifiedEditor()
+  let timer: number | undefined
+  let composing = false
+  function suggestName() {
+    window.clearTimeout(timer)
+    if (composing || props.after === null) return
+    timer = window.setTimeout(() => {
+      const pos = modified.getPosition()
+      if (!pos || !modified.hasTextFocus() || !modified.getSelection()?.isEmpty()) return
+      const token = referenceAt(right.getLineContent(pos.lineNumber), pos.column)
+      if (token && !token.numeric && props.lookup.hasName(token.query))
+        modified.trigger('metadata', 'editor.action.triggerSuggest', {})
+    }, 120)
+  }
+  providers.push(
+    { dispose: () => window.clearTimeout(timer) },
+    modified.onDidCompositionStart(() => {
+      composing = true
+      window.clearTimeout(timer)
+    }),
+    modified.onDidCompositionEnd(() => {
+      composing = false
+      suggestName()
+    }),
+    right.onDidChangeContent((event) => {
+      if (!event.isFlush && !event.isUndoing && !event.isRedoing) suggestName()
+    }),
+  )
   providers.push(
     monaco.languages.registerCompletionItemProvider('json', {
       triggerCharacters: [...'0123456789'],
       provideCompletionItems(model, position, context) {
-        if (model !== right) return
+        if (model !== right || composing) return
         const line = position.lineNumber
-        const token = integerAt(model.getLineContent(line), position.column)
+        const token = referenceAt(model.getLineContent(line), position.column)
         if (!token) return
         const manual = context.triggerKind === monaco.languages.CompletionTriggerKind.Invoke
-        if (!manual && !idField(token.field) && token.id.length < 3) return
+        if (token.numeric && !manual && !idField(token.field) && token.query.length < 3) return
         const kind = preferredKind(props.path, token.field)
-        const matches = props.lookup.search(token.id, kind)
+        const matches = props.lookup.search(token.query, kind)
         const range = new monaco.Range(line, token.start, line, token.end)
         return {
           incomplete: true,
@@ -39,7 +68,7 @@ function registerReferences() {
             label: { label: item.id, description: referenceName(item) },
             kind: monaco.languages.CompletionItemKind.Reference,
             insertText: item.id,
-            filterText: item.id,
+            filterText: token.numeric ? item.id : token.query,
             sortText: String(index).padStart(2, '0'),
             range,
           })),

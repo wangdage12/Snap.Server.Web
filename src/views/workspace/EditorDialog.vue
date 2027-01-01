@@ -26,6 +26,16 @@
       </el-select>
     </template>
     <div v-loading="busy" :inert="busy">
+      <div v-if="detail?.description || detail?.peerDescription" class="descriptions">
+        <div v-if="detail.description">
+          <strong>变更描述 #{{ detail.id }}</strong>
+          <div>{{ detail.description }}</div>
+        </div>
+        <div v-if="detail.peerDescription">
+          <strong>冲突稿描述 #{{ peer }}</strong>
+          <div>{{ detail.peerDescription }}</div>
+        </div>
+      </div>
       <el-alert
         v-if="detail?.reviewed"
         :type="detail.status === 'approved' ? 'success' : 'info'"
@@ -65,8 +75,8 @@
         <el-tag v-if="before === null" type="info">文件不存在</el-tag>
         <span class="grow muted">{{
           mode === 'json'
-            ? '悬停查看 ID 名称 · Ctrl+Space 补全字段或 ID'
-            : '右侧为当前编辑结果 · 编辑数字时可按名称查找 ID'
+            ? '直接输入名称（不加引号）补全 ID · 悬停查看名称 · Ctrl+Space 手动补全'
+            : '右侧为当前编辑结果 · 编辑数字、对象或数组时可输入名称（不加引号）补全 ID'
         }}</span>
         <el-tag v-if="draft === null" type="danger">文件已删除</el-tag>
         <el-dropdown @command="loadVersion">
@@ -135,11 +145,42 @@
         }}</span>
         <el-button @click="close">关闭</el-button>
         <el-button v-if="history" type="primary" @click="reopen">与当前版本对比</el-button>
-        <el-button v-else type="primary" @click="submit">{{
+        <el-button v-else type="primary" @click="prepareSubmit">{{
           detail ? '另存为新变更' : '提交审核'
         }}</el-button>
       </div>
     </div>
+    <el-dialog
+      v-model="submitting"
+      append-to-body
+      width="min(540px, 94vw)"
+      :title="draft === null ? '提交删除申请' : detail ? '另存为新变更' : '提交审核'"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!busy"
+      :show-close="!busy"
+    >
+      <el-alert v-if="draft === null" type="warning" :closable="false" title="审核通过后将删除该文件" />
+      <div class="submit-path">{{ path }}</div>
+      <el-form label-position="top" @submit.prevent="submit">
+        <el-form-item label="变更描述（选填，所有开发者可见）">
+          <el-input
+            v-model="description"
+            type="textarea"
+            :rows="5"
+            maxlength="4000"
+            show-word-limit
+            :disabled="busy"
+            placeholder="说明改了什么，以及为什么修改"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="busy" @click="submitting = false">返回编辑</el-button>
+        <el-button :type="draft === null ? 'danger' : 'primary'" :loading="busy" @click="submit">
+          {{ draft === null ? '确认提交删除申请' : '确认提交' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </el-dialog>
 </template>
 <script setup lang="ts">
@@ -227,6 +268,8 @@ watch(mode, (value) => {
 })
 const input = ref<HTMLInputElement>(),
   busy = ref(false),
+  submitting = ref(false),
+  description = ref(''),
   resolved = ref(false),
   comment = ref('')
 const error = computed(() => {
@@ -238,7 +281,9 @@ const error = computed(() => {
   }
 })
 const formatted = computed(() => (error.value ? draft.value : pretty(draft.value)))
-const dirty = computed(() => draft.value !== initial.value || !!comment.value || !!props.seed)
+const dirty = computed(
+  () => draft.value !== initial.value || !!description.value || !!comment.value || !!props.seed,
+)
 function confirmAction(message: string) {
   return ElMessageBox.confirm(message, '确认操作', {
     confirmButtonText: '确认',
@@ -316,11 +361,13 @@ function reopen() {
     reset.value++
   })
 }
-function submit() {
+function prepareSubmit() {
   if (error.value) return ElMessage.error(error.value)
+  submitting.value = true
+}
+function submit() {
   return run(async () => {
-    if (draft.value === null && !(await confirmAction('提交删除该文件的申请？'))) return
-    const id = await metadata.submit(props.path, base.value, draft.value)
+    const id = await metadata.submit(props.path, base.value, draft.value, description.value.trim())
     ElMessage.success('已提交变更 #' + id)
     emit('saved')
   })
@@ -346,6 +393,26 @@ function review(status: 'approved' | 'rejected') {
 }
 </script>
 <style scoped>
+.submit-path {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.descriptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 12px;
+  background: var(--el-fill-color-light);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+}
+.descriptions > div {
+  max-height: 16vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
 .preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
