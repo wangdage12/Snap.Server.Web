@@ -1,0 +1,100 @@
+.workspace {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  color: var(--el-text-color-primary);
+}
+.workspace .bar,
+.editor-dialog .bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.workspace .bar .el-button,
+.editor-dialog .bar .el-button {
+  margin: 0;
+}
+.workspace h2 {
+  margin: 0 0 6px;
+  font-size: 21px;
+}
+.workspace .muted,
+.editor-dialog .muted {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
+}
+.workspace .grow,
+.editor-dialog .grow {
+  flex: 1;
+  min-width: 0;
+}
+.workspace .panel {
+  padding: 18px;
+  border-radius: 9px;
+  border: 1px solid var(--el-border-color-light);
+  background: var(--el-bg-color);
+}
+.workspace .tools {
+  margin-bottom: 16px;
+}
+.workspace .el-pagination {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+.workspace .path,
+.editor-dialog .path {
+  font-family: Consolas, monospace;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+.workspace .el-tabs__header {
+  margin-bottom: 18px;
+}
+.workspace .el-card__body {
+  min-width: 0;
+}
+.workspace .el-table .el-button {
+  height: auto;
+  white-space: normal;
+}
+.editor-dialog .el-dialog__body {
+  color: var(--el-text-color-primary);
+}
+.editor-dialog .el-dialog__header {
+  padding-bottom: 10px;
+}
+.workspace .username,
+.editor-dialog .el-dialog__header,
+.editor-dialog .el-alert__title {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.editor-dialog .bar {
+  margin-bottom: 10px;
+}
+.editor-dialog .el-radio-group {
+  flex-shrink: 0;
+}
+.editor-dialog .canvas {
+  height: max(360px, 55vh);
+  border: 1px solid var(--el-border-color);
+  overflow: auto;
+  margin-bottom: 14px;
+}
+.editor-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px;
+}
+@media (max-width: 850px) {
+  .workspace .bar .grow,
+  .editor-dialog .bar .grow {
+    flex-basis: 100%;
+  }
+  .workspace .panel {
+    padding: 10px;
+  }
+}

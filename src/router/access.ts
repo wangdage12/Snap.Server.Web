@@ -1,6 +1,6 @@
 import type { UserInfo } from '@/api/user'
 
-export type DashboardPermission = 'maintainer' | 'full-admin'
+export type DashboardPermission = 'maintainer' | 'developer' | 'full-admin'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -12,6 +12,7 @@ declare module 'vue-router' {
 }
 
 export function hasDashboardPermission(user: UserInfo | null, permission?: DashboardPermission) {
+  if (permission === 'developer') return user?.IsLicensedDeveloper === true
   return !permission || (
     user?.IsMaintainer === true && (permission !== 'full-admin' || user.IsLicensedDeveloper === true)
   )
